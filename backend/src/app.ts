@@ -41,6 +41,21 @@ export function createApp() {
   // Serve locally stored files (used only when STORAGE_PROVIDER=LOCAL)
   app.use('/files', express.static(path.resolve(process.cwd(), env.LOCAL_STORAGE_PATH)));
 
+app.get("/", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Gateway Docs API is running 🚀",
+    status: "OK",
+    api: env.API_BASE_PATH,
+  });
+});
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    status: "healthy",
+    timestamp: new Date().toISOString(),
+  });
+});
   app.use(env.API_BASE_PATH, apiRouter);
 
   app.use(notFoundHandler);
