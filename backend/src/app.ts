@@ -14,18 +14,25 @@ export function createApp() {
 
   app.set("trust proxy", 1);
 
-  app.use(
-    helmet({
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-    })
-  );
+    app.use(
+        helmet({
+            crossOriginResourcePolicy: { policy: "cross-origin" },
+        })
+    );
 
-  app.use(
-    cors({
-      origin: env.CORS_ORIGINS_LIST.includes('*') ? true : env.CORS_ORIGINS_LIST,
-      credentials: true,
-    })
-  );
+    app.use(
+        cors({
+            origin: [
+                "http://localhost:5173",
+                "http://10.0.160.160:5173",
+                "http://192.168.0.254:5173",
+                "http://192.168.1.254:5173",
+            ],
+            credentials: true,
+            methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allowedHeaders: ["Content-Type", "Authorization"],
+        })
+    );
 
   app.use(compression());
   app.use(express.json({ limit: '5mb' }));

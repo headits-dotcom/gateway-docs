@@ -1,3 +1,4 @@
+import { env } from "../config/env";
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
 import { ApiError } from '../utils/apiError';
@@ -11,7 +12,6 @@ import {
   generateUniqueSlug,
   searchDocuments,
   upsertTags,
-  buildVisibilityFilter,
 } from '../services/document.service';
 
 // ----------------------------------------------------------------------------
@@ -59,7 +59,7 @@ export const createDocument = asyncHandler(async (req: Request, res: Response) =
         documentId: doc.id,
         versionNumber: 1,
         fileName: req.file!.originalname,
-        fileUrl: uploadResult.fileUrl,
+        fileUrl: uploadResult.storageKey,
         fileSizeBytes: uploadResult.sizeBytes,
         mimeType: req.file!.mimetype,
         storageProvider: process.env.STORAGE_PROVIDER === 'SUPABASE' ? 'SUPABASE' : 'LOCAL',
@@ -186,8 +186,23 @@ export const updateDocument = asyncHandler(async (req: Request, res: Response) =
 
   await logAudit({ req, action: 'UPDATE', entityType: 'Document', entityId: id });
 
-  res.json({ success: true, data: document });
+    const response = {
+        ...document,
+        currentVersion: document.currentVersion
+            ? {
+                ...document.currentVersion,
+                fileUrl: `${env.LOCAL_STORAGE_PUBLIC_URL}/${document.currentVersion.fileUrl}`,
+            }
+            : null,
+    };
+
+    res.json({
+        success: true,
+        data: response,
+    });
+
 });
+
 
 // ----------------------------------------------------------------------------
 // PUBLISH / ARCHIVE / RESTORE
@@ -243,10 +258,10 @@ export const deleteDocument = asyncHandler(async (req: Request, res: Response) =
   if (!document) throw ApiError.notFound('Document not found');
 
   const storage = getStorageProvider();
-  // Best-effort cleanup of stored files; DB record removal is authoritative.
-  await Promise.allSettled(
-    document.versions.map((v) => storage.delete(new URL(v.fileUrl).pathname.split('/').slice(2).join('/')))
-  );
+  // Best-effort cleanup of stored files; DB record removal is authoritative.document.versions.map((v) => storage.delete(v.fileUrl))
+    await Promise.allSettled(
+        document.versions.map((v) => storage.delete(v.fileUrl))
+    );
 
   await prisma.document.delete({ where: { id } });
   await logAudit({ req, action: 'DELETE', entityType: 'Document', entityId: id, metadata: { title: document.title } });
@@ -286,7 +301,7 @@ export const uploadNewVersion = asyncHandler(async (req: Request, res: Response)
       documentId: id,
       versionNumber: nextVersionNumber,
       fileName: req.file.originalname,
-      fileUrl: uploadResult.fileUrl,
+      fileUrl: uploadResult.storageKey,
       fileSizeBytes: uploadResult.sizeBytes,
       mimeType: req.file.mimetype,
       storageProvider: process.env.STORAGE_PROVIDER === 'SUPABASE' ? 'SUPABASE' : 'LOCAL',
@@ -357,12 +372,36 @@ export const rollbackVersion = asyncHandler(async (req: Request, res: Response) 
 // ----------------------------------------------------------------------------
 export const trackDownload = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
+
   const document = await prisma.document.update({
     where: { id },
-    data: { downloadCount: { increment: 1 } },
-    include: { currentVersion: true },
+    data: {
+      downloadCount: {
+        increment: 1,
+      },
+    },
+    include: {
+      currentVersion: true,
+    },
   });
 
-  await logAudit({ req, action: 'DOWNLOAD', entityType: 'Document', entityId: id });
-  res.json({ success: true, data: { fileUrl: document.currentVersion?.fileUrl } });
+  await logAudit({
+    req,
+    action: "DOWNLOAD",
+    entityType: "Document",
+    entityId: id,
+  });
+
+  const storageKey = document.currentVersion?.fileUrl;
+
+  const fileUrl = storageKey
+    ? `${env.LOCAL_STORAGE_PUBLIC_URL}/${storageKey}`
+    : null;
+
+  res.json({
+    success: true,
+    data: {
+      fileUrl,
+    },
+  });
 });
